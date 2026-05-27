@@ -1,10 +1,15 @@
 name: cloud-test
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   # ── Primary: Kaggle GPU kernel ──────────────────────────────────────────────
@@ -54,10 +59,11 @@ jobs:
             echo "[${i}/${MAX_POLLS}] Raw status output:"
             echo "$RAW"
 
-            if   echo "$RAW" | grep -qi "complete"; then
+            # Format: "username/kernel has status "KernelWorkerStatus.COMPLETE""
+            if   echo "$RAW" | grep -qi "KernelWorkerStatus.COMPLETE"; then
               echo "Kernel completed successfully."
               exit 0
-            elif echo "$RAW" | grep -qiE "error|cancel|failed"; then
+            elif echo "$RAW" | grep -qiE "KernelWorkerStatus.ERROR|KernelWorkerStatus.CANCEL"; then
               echo "Kernel failed."
               exit 1
             fi
@@ -71,28 +77,26 @@ jobs:
     name: Smoke Test Fallback (Colab-like CPU)
     runs-on: ubuntu-latest
     needs: kaggle-smoke-test
-    # Only runs when the Kaggle job fails (e.g. quota exceeded, API error)
     if: ${{ failure() }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Python 3.10 (Colab default runtime)
+      - name: Setup Python 3.11
         uses: actions/setup-python@v5
         with:
-          python-version: "3.10"
+          python-version: "3.11"
 
       - name: Install PyTorch (CPU build)
         run: |
-          pip install --quiet torch \
-            --index-url https://download.pytorch.org/whl/cpu
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
 
       - name: Verify PyTorch import
         run: python -c "import torch; print('PyTorch:', torch.__version__)"
 
       - name: Install LlamaFactory
-        run: pip install --quiet -e .
+        run: pip install -e ".[torch]" || pip install -e .
 
       - name: Verify installation & import
         run: |
