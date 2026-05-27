@@ -5,8 +5,9 @@ import importlib.util
 REPO_URL = "REPO_URL_PLACEHOLDER"
 
 print("=== LlamaFactory Smoke Test ===")
+print(f"Default Python: {sys.version}")
 
-# Step 1: Verify PyTorch
+# Step 1: Verify PyTorch (default env)
 print("\n[1/4] Checking PyTorch...")
 import torch
 print(f"  PyTorch version: {torch.__version__}")
@@ -30,21 +31,24 @@ if result.returncode != 0:
     sys.exit(1)
 print("  Clone: OK")
 
-# Step 4: Install package
-print("\n[4/4] Installing package...")
+# Step 4: Install using conda Python 3.11 (LlamaFactory requires >=3.11)
+print("\n[4/4] Installing package with Python 3.11...")
+
+# Use conda to create a fresh 3.11 env and install
+install_script = """
+conda create -n llama311 python=3.11 -y -q
+source activate llama311
+pip install --quiet -e /tmp/LlamaFactory
+python -c "import importlib.util; assert importlib.util.find_spec('llamafactory'); print('llamafactory: OK')"
+"""
 result = subprocess.run(
-    [sys.executable, "-m", "pip", "install", "--quiet", "-e", "."],
-    cwd="/tmp/LlamaFactory",
-    capture_output=True, text=True, timeout=300,
+    ["bash", "-c", install_script],
+    capture_output=True, text=True, timeout=600,
 )
+print(result.stdout[-3000:] if len(result.stdout) > 3000 else result.stdout)
 if result.returncode != 0:
     print(f"  ERROR:\n{result.stderr[-3000:]}")
     sys.exit(1)
 print("  pip install -e .: OK")
-
-if importlib.util.find_spec("llamafactory") is None:
-    print("  ERROR: llamafactory module not importable after install")
-    sys.exit(1)
-print("  import llamafactory: OK")
 
 print("\n=== ALL SMOKE TESTS PASSED ===")
