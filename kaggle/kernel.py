@@ -12,13 +12,22 @@ print("\n[1/4] Checking PyTorch...")
 import torch
 print(f"  PyTorch version: {torch.__version__}")
 
-# Step 2: Verify GPU
+# Step 2: Verify GPU — check available AND actually usable
 print("\n[2/4] Checking GPU...")
 if not torch.cuda.is_available():
     print("  ERROR: No GPU available on Kaggle!")
     sys.exit(1)
 print(f"  GPU: {torch.cuda.get_device_name(0)}")
 print(f"  CUDA: {torch.version.cuda}")
+
+# Actually run a tensor op to confirm GPU is usable
+try:
+    x = torch.tensor([1.0, 2.0]).cuda()
+    y = (x * x).sum()
+    print(f"  GPU tensor test: {y.item()} (expected 5.0) OK")
+except Exception as e:
+    print(f"  ERROR: GPU not usable — {e}")
+    sys.exit(1)
 
 # Step 3: Clone repo
 print("\n[3/4] Cloning repo...")
