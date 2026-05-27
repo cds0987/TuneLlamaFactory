@@ -55,20 +55,14 @@ jobs:
             echo "[${i}/${MAX_POLLS}] Raw status output:"
             echo "$RAW"
 
-            # Parse only the status column from the kernel's own row
-            STATUS=$(echo "$RAW" | grep -i "$KERNEL_ID" | awk -F'|' '{gsub(/ /,"",$2); print tolower($2)}')
-            echo "Parsed status: ${STATUS:-unknown}"
-
-            case "$STATUS" in
-              complete)
-                echo "Kernel completed successfully."
-                exit 0
-                ;;
-              error|cancelacknowledged|cancel)
-                echo "Kernel failed with status: $STATUS"
-                exit 1
-                ;;
-            esac
+            # Format: "username/kernel has status "KernelWorkerStatus.COMPLETE""
+            if   echo "$RAW" | grep -qi "KernelWorkerStatus.COMPLETE"; then
+              echo "Kernel completed successfully."
+              exit 0
+            elif echo "$RAW" | grep -qiE "KernelWorkerStatus.ERROR|KernelWorkerStatus.CANCEL"; then
+              echo "Kernel failed."
+              exit 1
+            fi
           done
 
           echo "Timeout: kernel did not finish within ${MAX_POLLS} minutes."
