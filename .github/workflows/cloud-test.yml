@@ -1,0 +1,108 @@
+name: cloud-test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # ── Primary: Kaggle GPU kernel ──────────────────────────────────────────────
+  kaggle-smoke-test:
+    name: Smoke Test (Kaggle GPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Kaggle CLI
+        run: pip install --quiet kaggle
+
+      - name: Configure Kaggle credentials
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          mkdir -p ~/.kaggle
+          printf '{"username":"%s","key":"%s"}' "$KAGGLE_USERNAME" "$KAGGLE_KEY" \
+            > ~/.kaggle/kaggle.json
+          chmod 600 ~/.kaggle/kaggle.json
+
+      - name: Prepare kernel files
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          REPO_URL: https://github.com/${{ github.repository }}.git
+        run: |
+          sed -i "s|KAGGLE_USERNAME|${KAGGLE_USERNAME}|g" kaggle/kernel-metadata.json
+          sed -i "s|REPO_URL_PLACEHOLDER|${REPO_URL}|g"  kaggle/kernel.py
+
+      - name: Push kernel to Kaggle
+        run: kaggle kernels push -p kaggle/
+
+      - name: Poll until kernel completes
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+        run: |
+          KERNEL_ID="${KAGGLE_USERNAME}/llamafactory-smoke-test"
+          MAX_POLLS=40
+
+          for i in $(seq 1 $MAX_POLLS); do
+            sleep 60
+            RAW=$(kaggle kernels status "$KERNEL_ID" 2>&1)
+            echo "[${i}/${MAX_POLLS}] Raw status output:"
+            echo "$RAW"
+
+            if   echo "$RAW" | grep -qi "complete"; then
+              echo "Kernel completed successfully."
+              exit 0
+            elif echo "$RAW" | grep -qiE "error|cancel|failed"; then
+              echo "Kernel failed."
+              exit 1
+            fi
+          done
+
+          echo "Timeout: kernel did not finish within ${MAX_POLLS} minutes."
+          exit 1
+
+  # ── Fallback: Colab-like CPU environment ────────────────────────────────────
+  colab-fallback:
+    name: Smoke Test Fallback (Colab-like CPU)
+    runs-on: ubuntu-latest
+    needs: kaggle-smoke-test
+    # Only runs when the Kaggle job fails (e.g. quota exceeded, API error)
+    if: ${{ failure() }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.10 (Colab default runtime)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install PyTorch (CPU build)
+        run: |
+          pip install --quiet torch \
+            --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Verify PyTorch import
+        run: python -c "import torch; print('PyTorch:', torch.__version__)"
+
+      - name: Install LlamaFactory
+        run: pip install --quiet -e .
+
+      - name: Verify installation & import
+        run: |
+          python - <<'EOF'
+          import importlib.util, torch
+
+          assert importlib.util.find_spec("llamafactory"), \
+              "llamafactory not importable after install"
+          print("PyTorch     :", torch.__version__)
+          print("llamafactory: OK")
+          print("NOTE: GPU skipped — fallback runs CPU-only")
+          print("=== ALL SMOKE TESTS PASSED (CPU fallback) ===")
+          EOF
